@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Fish Finder</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 16px;
+      background-color: #f2f7f6;
+      color: #222;
+    }
+
+    h1,
+    h2 {
+      color: #1f5c57;
+    }
+
+    label {
+      display: block;
+      margin-top: 10px;
+    }
+
+    input {
+      width: 100%;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+
+    button {
+      margin-top: 12px;
+      padding: 8px 14px;
+      border: none;
+      border-radius: 4px;
+      background-color: #1f5c57;
+      color: white;
+      cursor: pointer;
+    }
+
+    button[type="reset"] {
+      background-color: #e07a2f;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background-color: white;
+    }
+
+    th,
+    td {
+      border: 1px solid #ccc;
+      padding: 6px;
+      text-align: left;
+    }
+
+    th {
+      background-color: #1f5c57;
+      color: white;
+    }
+
+    #loginSection {
+      text-align: center;
+    }
+
+    #loginSection label {
+      display: inline;
+    }
+
+    #loginSection input {
+      width: auto;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="loginSection" hidden>
+    <h1>The Fish Finder</h1>
+    <p>A catch log for fishing around Harrisonburg.</p>
+    <h1>Login</h1>
+
+    <form>
+      <label for="email">Email:</label>
+      <input type="email" id="email"><br><br>
+
+      <label for="password">Password:</label>
+      <input type="password" id="password"><br><br>
+
+      <button type="button" id="log">Sign In</button>
+      <button type="button" id="signUp">Create Account</button>
+      <button type="button" id="guest">Continue as Guest</button>
+    </form>
+
+    <p id="loginMessage"></p>
+  </div>
+
+  <div id="app" hidden>
+    <h1>The Fish Finder</h1>
+    <p>A catch log for fishing around Harrisonburg.</p>
+    <p><span id="userLabel"></span> <button type="button" id="signOut">Sign Out</button></p>
+
+    <div id="formSection">
+      <h2>Add a Catch</h2>
+      <form id="catchForm">
+        <label for="species">Species (required)</label>
+        <input type="text" id="species">
+
+        <label for="date">Date (required)</label>
+        <input type="date" id="date">
+
+        <label for="length">Length (inches)</label>
+        <input type="number" id="length" step="0.1">
+
+        <label for="location">Location</label>
+        <input type="text" id="location">
+
+        <label for="bait">Bait</label>
+        <input type="text" id="bait">
+
+        <label for="photoUrl">Photo Link</label>
+        <input type="url" id="photoUrl">
+
+        <button type="submit" id="saveBtn">Save</button>
+        <button type="reset">Clear</button>
+      </form>
+    </div>
+    <p id="message"></p>
+
+    <h2>Search</h2>
+    <label for="search">Search by species, location, or date</label>
+    <input type="text" id="search">
+
+    <h2>Summary</h2>
+    <p>Total catches: <span id="total">0</span></p>
+    <p>Average length: <span id="avgLength">0</span> inches</p>
+
+    <h2>Catches</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Species</th>
+          <th>Length</th>
+          <th>Date</th>
+          <th>Location</th>
+          <th>Bait</th>
+          <th>Photo</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="catchList"></tbody>
+    </table>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBui8QjOBd0uBJ6DkyxeCsoEQUM8amDzjk",
+      authDomain: "fishfinder-7c23f.firebaseapp.com",
+      projectId: "fishfinder-7c23f",
+      storageBucket: "fishfinder-7c23f.firebasestorage.app",
+      messagingSenderId: "308808494767",
+      appId: "1:308808494767:web:f8200caaec94c3bdd6ee5a"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const auth = firebase.auth();
+
+    const email = document.getElementById('email');
+    const password = document.getElementById('password');
+    const log = document.getElementById('log');
+    const signUp = document.getElementById('signUp');
+    const guest = document.getElementById('guest');
+    const loginMessage = document.getElementById('loginMessage');
+    const loginSection = document.getElementById('loginSection');
+    const app = document.getElementById('app');
+    const userLabel = document.getElementById('userLabel');
+    const signOut = document.getElementById('signOut');
+    const formSection = document.getElementById('formSection');
+    const catchForm = document.getElementById('catchForm');
+    const saveBtn = document.getElementById('saveBtn');
+    const message = document.getElementById('message');
+    const search = document.getElementById('search');
+    const catchList = document.getElementById('catchList');
+
+    let catches = [];
+    let currentUser = null;
+    let editingId = null;
+
+    log.addEventListener('click', async () => {
+      try {
+        await auth.signInWithEmailAndPassword(email.value.trim(), password.value);
+      } catch (error) {
+        console.error(error);
+        loginMessage.textContent = 'Login failed. Check your details.';
+      }
+    });
+
+    signUp.addEventListener('click', async () => {
+      if (password.value.length < 6) {
+        loginMessage.textContent = 'Password must be at least 6 characters.';
+        return;
+      }
+      try {
+        await auth.createUserWithEmailAndPassword(email.value.trim(), password.value);
+      } catch (error) {
+        console.error(error);
+        loginMessage.textContent = 'Could not create account.';
+      }
+    });
+
+    guest.addEventListener('click', () => {
+      currentUser = null;
+      showApp();
+    });
+
+    signOut.addEventListener('click', async () => {
+      await auth.signOut();
+      loginSection.hidden = false;
+      app.hidden = true;
+    });
+
+    auth.onAuthStateChanged(user => {
+      if (user) {
+        currentUser = user;
+        showApp();
+      } else {
+        currentUser = null;
+        loginSection.hidden = false;
+        app.hidden = true;
+      }
+    });
+
+    function showApp() {
+      loginSection.hidden = true;
+      app.hidden = false;
+      loginMessage.textContent = '';
+
+      if (currentUser === null) {
+        userLabel.textContent = 'Guest (view only)';
+        formSection.hidden = true;
+      } else {
+        userLabel.textContent = 'Signed in as ' + currentUser.email;
+        formSection.hidden = false;
+      }
+
+      loadCatches();
+    }
+
+    async function loadCatches() {
+      try {
+        const snapshot = await db.collection('catches').get();
+        catches = [];
+        snapshot.forEach(doc => {
+          const fish = doc.data();
+          fish.id = doc.id;
+          catches.push(fish);
+        });
+        showCatches();
+      } catch (error) {
+        console.error(error);
+        message.textContent = 'Could not load catches.';
+      }
+    }
+
+    function showCatches() {
+      const term = search.value.trim().toLowerCase();
+      catchList.textContent = '';
+
+      let total = 0;
+      let lengthSum = 0;
+      let lengthCount = 0;
+
+      for (const fish of catches) {
+        const text = (fish.species + ' ' + fish.location + ' ' + fish.date).toLowerCase();
+        if (!text.includes(term)) {
+          continue;
+        }
+
+        total++;
+        if (fish.length) {
+          lengthSum += fish.length;
+          lengthCount++;
+        }
+
+        const row = document.createElement('tr');
+        addCell(row, fish.species);
+        addCell(row, fish.length ? fish.length + ' in' : '');
+        addCell(row, fish.date);
+        addCell(row, fish.location);
+        addCell(row, fish.bait);
+
+        const photoCell = document.createElement('td');
+        if (fish.photoUrl) {
+          const link = document.createElement('a');
+          link.href = fish.photoUrl;
+          link.textContent = 'View';
+          link.target = '_blank';
+          photoCell.appendChild(link);
+        }
+        row.appendChild(photoCell);
+
+        const buttonCell = document.createElement('td');
+        if (currentUser !== null && fish.uid === currentUser.uid) {
+          const editBtn = document.createElement('button');
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => editCatch(fish));
+          buttonCell.appendChild(editBtn);
+
+          const deleteBtn = document.createElement('button');
+          deleteBtn.textContent = 'Delete';
+          deleteBtn.addEventListener('click', () => deleteCatch(fish.id));
+          buttonCell.appendChild(deleteBtn);
+        }
+        row.appendChild(buttonCell);
+
+        catchList.appendChild(row);
+      }
+
+      document.getElementById('total').textContent = total;
+      if (lengthCount > 0) {
+        document.getElementById('avgLength').textContent = (lengthSum / lengthCount).toFixed(1);
+      } else {
+        document.getElementById('avgLength').textContent = 0;
+      }
+    }
+
+    function addCell(row, text) {
+      const cell = document.createElement('td');
+      cell.textContent = text;
+      row.appendChild(cell);
+    }
+
+    catchForm.addEventListener('submit', async event => {
+      event.preventDefault();
+
+      const fish = {
+        species: document.getElementById('species').value.trim(),
+        date: document.getElementById('date').value,
+        length: Number(document.getElementById('length').value),
+        location: document.getElementById('location').value.trim(),
+        bait: document.getElementById('bait').value.trim(),
+        photoUrl: document.getElementById('photoUrl').value.trim(),
+        uid: currentUser.uid
+      };
+
+      if (fish.species === '' || fish.date === '') {
+        message.textContent = 'Species and date are required.';
+        return;
+      }
+      if (fish.length < 0) {
+        message.textContent = 'Length cannot be negative.';
+        return;
+      }
+
+      try {
+        if (editingId === null) {
+          await db.collection('catches').add(fish);
+          message.textContent = 'Catch saved.';
+        } else {
+          await db.collection('catches').doc(editingId).update(fish);
+          message.textContent = 'Catch updated.';
+        }
+        catchForm.reset();
+        loadCatches();
+      } catch (error) {
+        console.error(error);
+        message.textContent = 'Could not save catch.';
+      }
+    });
+
+    catchForm.addEventListener('reset', () => {
+      editingId = null;
+      saveBtn.textContent = 'Save';
+    });
+
+    function editCatch(fish) {
+      editingId = fish.id;
+      document.getElementById('species').value = fish.species;
+      document.getElementById('date').value = fish.date;
+      document.getElementById('length').value = fish.length || '';
+      document.getElementById('location').value = fish.location;
+      document.getElementById('bait').value = fish.bait;
+      document.getElementById('photoUrl').value = fish.photoUrl;
+      saveBtn.textContent = 'Update';
+      message.textContent = 'Editing ' + fish.species + '.';
+    }
+
+    async function deleteCatch(id) {
+      if (!confirm('Delete this catch?')) {
+        return;
+      }
+      try {
+        await db.collection('catches').doc(id).delete();
+        message.textContent = 'Catch deleted.';
+        loadCatches();
+      } catch (error) {
+        console.error(error);
+        message.textContent = 'Could not delete catch.';
+      }
+    }
+
+    search.addEventListener('input', showCatches);
+  </script>
+</body>
+</html>

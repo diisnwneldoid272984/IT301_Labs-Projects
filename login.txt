@@ -1,0 +1,6 @@
+The Fish Finder - Test Login
+
+Email: test@fishfinder.com
+Password: fish1234
+
+Or click "Continue as Guest" to view only.
